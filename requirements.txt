@@ -1,0 +1,13 @@
+chromadb
+fastapi
+uvicorn[standard]
+langchain
+langgraph
+rank_bm25
+jieba
+sentence-transformers
+pydantic
+python-dotenv
+pytest
+mypy
+ruff
