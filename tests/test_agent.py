@@ -52,3 +52,27 @@ def test_query_cache_normalizes_questions(tmp_path: Path) -> None:
     cache = QueryCache(tmp_path / "cache.sqlite3")
     cache.set("  What is RAG? ", {"answer": "cached", "citations": []})
     assert cache.get("what IS rag?") == {"answer": "cached", "citations": []}
+
+
+def test_second_call_hits_cache_without_llm(tmp_path: Path) -> None:
+    calls = 0
+
+    def generate(_prompt: str) -> str:
+        nonlocal calls
+        calls += 1
+        return "[[known]] supported"
+
+    cache = QueryCache(tmp_path / "cache.sqlite3")
+    client = LLMClient(generate)
+    run_agent("cached question", _documents, client, cache=cache)
+    second = run_agent(" cached   question ", _documents, client, cache=cache)
+    assert calls == 1
+    assert second.answer == "[[known]] supported"
+    assert any("cache_hit=true" in trace.output_summary for trace in second.node_traces)
+
+
+def test_cache_fingerprint_separates_retrieval_settings(tmp_path: Path) -> None:
+    cache = QueryCache(tmp_path / "cache.sqlite3")
+    cache.set("question", {"answer": "cached"}, retrieval_mode="hybrid", top_k=5)
+    assert cache.get("question", retrieval_mode="vector", top_k=5) is None
+    assert cache.get("question", retrieval_mode="hybrid", top_k=10) is None

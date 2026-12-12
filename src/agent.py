@@ -10,6 +10,7 @@ from typing import Any
 
 from langgraph.graph import END, START, StateGraph
 
+from .cache import QueryCache
 from .deterministic_check import CitationValidationError, validate_citations
 from .llm import FALLBACK_ANSWER, LLMClient
 from .mcp_client import MCPWebSearchClient
@@ -35,11 +36,32 @@ def build_graph(
     retriever: Retriever | None = None,
     llm: LLMClient | None = None,
     mcp_client: MCPWebSearchClient | None = None,
+    cache: QueryCache | None = None,
+    retrieval_mode: str = "hybrid",
+    top_k: int = 5,
+    chunk_size: int = 512,
 ) -> Any:
     """Build and compile the agent graph with injectable offline collaborators."""
     model = llm or LLMClient()
     retrieve = retriever or (lambda _question: [])
     web_client = mcp_client or MCPWebSearchClient()
+
+    def cache_lookup(state: AgentState) -> AgentState:
+        started = time.perf_counter()
+        if cache is None:
+            return _trace(state, "cache", started, "cache_hit=false")
+        cached = cache.get(state.question, retrieval_mode, top_k, chunk_size)
+        if cached is None:
+            return _trace(state, "cache", started, "cache_hit=false")
+        citations = [Citation.model_validate(item) for item in cached.get("citations", [])]
+        result = state.model_copy(update={
+            "answer": str(cached.get("answer", "")),
+            "citations": citations,
+            "citations_valid": bool(cached.get("citations_valid", True)),
+            "critic_feedback": "cache hit",
+            "request_id": str(cached.get("request_id", "")) or state.request_id or str(uuid.uuid4()),
+        })
+        return _trace(result, "cache", started, "cache_hit=true")
 
     def planner(state: AgentState) -> AgentState:
         started = time.perf_counter()
@@ -128,6 +150,27 @@ def build_graph(
         })
         return _trace(result, "fallback", started, result.answer or "")
 
+    def cache_write(state: AgentState) -> AgentState:
+        started = time.perf_counter()
+        if cache is not None and state.answer is not None:
+            cache.set(
+                state.question,
+                {
+                    "answer": state.answer,
+                    "citations": [citation.model_dump() for citation in state.citations],
+                    "citations_valid": state.citations_valid,
+                    "source": "agent",
+                    "request_id": state.request_id,
+                },
+                retrieval_mode,
+                top_k,
+                chunk_size,
+            )
+        return _trace(state, "cache", started, "cache_write=true")
+
+    def choose_after_cache(state: AgentState) -> str:
+        return END if state.answer is not None else "planner"
+
     def choose_retrieval(state: AgentState) -> str:
         return "web_search" if state.use_web_search else "retriever"
 
@@ -135,19 +178,24 @@ def build_graph(
         if model.budget_exceeded:
             return "fallback"
         if state.citations_valid:
-            return END
+            return "cache_write"
         if state.retry_count >= 3:
             return "fallback"
         return "writer"
 
     graph = StateGraph(AgentState)
     graph.add_node("planner", planner)
+    graph.add_node("cache_lookup", cache_lookup)
     graph.add_node("retriever", retriever_node)
     graph.add_node("web_search", web_search_node)
     graph.add_node("writer", writer)
     graph.add_node("critic", critic)
     graph.add_node("fallback", fallback)
-    graph.add_edge(START, "planner")
+    graph.add_node("cache_write", cache_write)
+    graph.add_edge(START, "cache_lookup")
+    graph.add_conditional_edges(
+        "cache_lookup", choose_after_cache, {"planner": "planner", END: END}
+    )
     graph.add_conditional_edges(
         "planner", choose_retrieval, {"retriever": "retriever", "web_search": "web_search"}
     )
@@ -155,17 +203,33 @@ def build_graph(
     graph.add_edge("web_search", "writer")
     graph.add_edge("writer", "critic")
     graph.add_conditional_edges(
-        "critic", choose_after_critic, {"writer": "writer", "fallback": "fallback", END: END}
+        "critic",
+        choose_after_critic,
+        {"writer": "writer", "fallback": "fallback", "cache_write": "cache_write"},
     )
-    graph.add_edge("fallback", END)
+    graph.add_edge("fallback", "cache_write")
+    graph.add_edge("cache_write", END)
     return graph.compile()
 
 
 def run_agent(
-    question: str, retriever: Retriever | None = None, llm: LLMClient | None = None
+    question: str,
+    retriever: Retriever | None = None,
+    llm: LLMClient | None = None,
+    cache: QueryCache | None = None,
+    retrieval_mode: str = "hybrid",
+    top_k: int = 5,
+    chunk_size: int = 512,
 ) -> AgentState:
     """Execute the compiled graph and return a Pydantic state."""
-    graph = build_graph(retriever=retriever, llm=llm)
+    graph = build_graph(
+        retriever=retriever,
+        llm=llm,
+        cache=cache,
+        retrieval_mode=retrieval_mode,
+        top_k=top_k,
+        chunk_size=chunk_size,
+    )
     result = graph.invoke(AgentState(question=question))
     return result if isinstance(result, AgentState) else AgentState.model_validate(result)
 

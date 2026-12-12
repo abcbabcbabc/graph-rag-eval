@@ -60,16 +60,8 @@ class HybridRetriever:
         """Return fused records with their deterministic RRF scores."""
         if top_k <= 0:
             raise ValueError("top_k must be positive")
-        vector_response: dict[str, Any] = self._collection.query(
-            query_texts=[query], n_results=top_k
-        )
-        vector_ids = list(vector_response.get("ids", [[]])[0])
-        bm25_scores = self._bm25.get_scores(list(jieba.cut(query)))
-        bm25_order = sorted(
-            range(len(bm25_scores)),
-            key=lambda index: (-float(bm25_scores[index]), self._records[index]["chunk_id"]),
-        )[:top_k]
-        bm25_ids = [self._records[index]["chunk_id"] for index in bm25_order]
+        vector_ids = self.retrieve_vector(query, top_k)
+        bm25_ids = self.retrieve_bm25(query, top_k)
         fused_ids = reciprocal_rank_fusion(vector_ids, bm25_ids)
         scores = rrf_scores(vector_ids, bm25_ids)
         records_by_id = {record["chunk_id"]: record for record in self._records}
@@ -78,3 +70,23 @@ class HybridRetriever:
             for doc_id in fused_ids[:top_k]
             if doc_id in records_by_id
         ]
+
+    def retrieve_vector(self, query: str, top_k: int = 5) -> list[str]:
+        """Return the ranked document IDs from Chroma vector search."""
+        if top_k <= 0:
+            raise ValueError("top_k must be positive")
+        vector_response: dict[str, Any] = self._collection.query(
+            query_texts=[query], n_results=top_k
+        )
+        return list(vector_response.get("ids", [[]])[0])
+
+    def retrieve_bm25(self, query: str, top_k: int = 5) -> list[str]:
+        """Return the ranked document IDs from BM25 search."""
+        if top_k <= 0:
+            raise ValueError("top_k must be positive")
+        bm25_scores = self._bm25.get_scores(list(jieba.cut(query)))
+        bm25_order = sorted(
+            range(len(bm25_scores)),
+            key=lambda index: (-float(bm25_scores[index]), self._records[index]["chunk_id"]),
+        )[:top_k]
+        return [self._records[index]["chunk_id"] for index in bm25_order]
