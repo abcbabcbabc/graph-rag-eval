@@ -8,6 +8,7 @@ jieba
 sentence-transformers
 pydantic
 python-dotenv
+mcp<2
 pytest
 mypy
 ruff

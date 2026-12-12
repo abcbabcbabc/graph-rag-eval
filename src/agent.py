@@ -12,6 +12,7 @@ from langgraph.graph import END, START, StateGraph
 
 from .deterministic_check import CitationValidationError, validate_citations
 from .llm import FALLBACK_ANSWER, LLMClient
+from .mcp_client import MCPWebSearchClient
 from .models import AgentState, Citation, Document, NodeTrace
 
 Retriever = Callable[[str], list[Document]]
@@ -33,10 +34,12 @@ def _trace(
 def build_graph(
     retriever: Retriever | None = None,
     llm: LLMClient | None = None,
+    mcp_client: MCPWebSearchClient | None = None,
 ) -> Any:
     """Build and compile the agent graph with injectable offline collaborators."""
     model = llm or LLMClient()
     retrieve = retriever or (lambda _question: [])
+    web_client = mcp_client or MCPWebSearchClient()
 
     def planner(state: AgentState) -> AgentState:
         started = time.perf_counter()
@@ -56,8 +59,21 @@ def build_graph(
 
     def web_search_node(state: AgentState) -> AgentState:
         started = time.perf_counter()
-        result = state.model_copy(update={"documents": []})
-        return _trace(result, "web_search", started, "mock web search placeholder")
+        search_result = web_client.search(state.question)
+        documents = [
+            Document(
+                chunk_id=f"web-{index}",
+                text=document.text,
+                source=document.source,
+                score=document.score,
+            )
+            for index, document in enumerate(search_result.documents, start=1)
+        ]
+        result = state.model_copy(update={"documents": documents})
+        summary = f"mcp_status={search_result.status}; retrieved {len(documents)} documents"
+        if search_result.error:
+            summary = f"{summary}; {search_result.error}"
+        return _trace(result, "web_search", started, summary)
 
     def writer(state: AgentState) -> AgentState:
         started = time.perf_counter()
