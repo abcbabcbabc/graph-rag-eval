@@ -1,4 +1,4 @@
-"""Run the four retrieval ablations and write eval_report.csv."""
+"""Run the five retrieval ablations and write eval_report.csv."""
 
 from __future__ import annotations
 
@@ -13,8 +13,9 @@ from pathlib import Path
 from typing import Any, cast
 
 from src.agent import run_agent
+from src.graph_retriever import GraphRetriever, fuse_graph_and_vector
 from src.llm import LLMClient
-from src.models import Document
+from src.models import Document, Triple
 from src.retriever import HybridRetriever
 
 from .judge import JudgeResult, judge_answer
@@ -22,7 +23,7 @@ from .judge import JudgeResult, judge_answer
 ROOT = Path(__file__).resolve().parents[1]
 GOLDEN_PATH = ROOT / "eval" / "golden_qa.json"
 REPORT_PATH = ROOT / "eval_report.csv"
-BASELINES = ("zero_retrieval", "vector", "bm25", "hybrid")
+BASELINES = ("zero_retrieval", "vector", "bm25", "hybrid", "graph_hybrid")
 
 
 def _documents(records: list[dict[str, Any]]) -> list[Document]:
@@ -71,17 +72,63 @@ def _load_questions(limit: int) -> list[dict[str, Any]]:
         return cast(list[dict[str, Any]], json.load(handle)[:limit])
 
 
+def _mock_graph(question: str) -> tuple[list[Document], list[Triple]]:
+    """Build a tiny graph whose entity is lexically present in the question."""
+    graph_document = Document(
+        chunk_id="mock-graph_hybrid-1",
+        text="mock graph evidence for the queried entity",
+        source="mock-graph",
+        score=1.0,
+    )
+    entity = question[:2] or "AI"
+    triple = Triple(
+        subject=entity,
+        predicate="supports",
+        object="mock-target",
+        source_chunk_id=graph_document.chunk_id,
+    )
+    return [graph_document], [triple]
+
+
+def _load_real_graph(retriever: HybridRetriever) -> GraphRetriever:
+    graph_path = Path(os.getenv("GRAPH_TRIPLES_PATH", str(ROOT / "data" / "graph_triples.json")))
+    if not graph_path.exists():
+        raise RuntimeError(
+            f"GraphRAG triples are not ready at {graph_path}. Run KG extraction first."
+        )
+    with graph_path.open(encoding="utf-8") as handle:
+        triples = [Triple.model_validate(item) for item in json.load(handle)]
+    corpus = [Document.model_validate(record) for record in retriever._records]
+    return GraphRetriever(triples, corpus)
+
+
 def run_evaluation(limit: int = 10, repeats: int = 3, mock: bool = False) -> Path:
     questions = _load_questions(limit)
     retriever: HybridRetriever | None = None
+    real_graph: GraphRetriever | None = None
     if not mock:
         retriever = HybridRetriever()
+        real_graph = _load_real_graph(retriever)
     rows: list[dict[str, Any]] = []
     for item in questions:
         question = str(item["question"])
         for baseline in BASELINES:
             for repeat in range(1, repeats + 1):
-                if mock and baseline != "zero_retrieval":
+                if mock and baseline == "graph_hybrid":
+                    graph_records, triples = _mock_graph(question)
+                    vector_records = [{
+                        "chunk_id": "mock-hybrid-1",
+                        "text": "AI Agent 向量检索证据",
+                        "source": "mock-vector",
+                        "score": 1.0,
+                    }]
+                    vector_documents = _documents(vector_records)
+                    mock_graph = GraphRetriever(triples, [*graph_records, *vector_documents])
+                    documents = fuse_graph_and_vector(
+                        mock_graph.retrieve(question), vector_documents
+                    )
+                    records = [document.model_dump() for document in documents]
+                elif mock and baseline != "zero_retrieval":
                     records = [{
                         "chunk_id": f"mock-{baseline}-1",
                         "text": "AI Agent 检索证据",
@@ -102,6 +149,13 @@ def run_evaluation(limit: int = 10, repeats: int = 3, mock: bool = False) -> Pat
                     if ids:
                         records = retriever.records_for_ids(ids)
                 documents = _documents(records)
+                if baseline == "graph_hybrid" and not mock:
+                    assert retriever is not None and real_graph is not None
+                    vector_documents = _documents(retriever.records_for_ids(
+                        retriever.retrieve(question)
+                    ))
+                    graph_documents = real_graph.retrieve(question)
+                    documents = fuse_graph_and_vector(graph_documents, vector_documents)
                 writer = LLMClient(model=_writer_factory(mock))
                 started = time.perf_counter()
 
@@ -120,6 +174,11 @@ def run_evaluation(limit: int = 10, repeats: int = 3, mock: bool = False) -> Pat
                 )
                 latency_ms = (time.perf_counter() - started) * 1000
                 citation_dicts = [citation.model_dump() for citation in state.citations]
+                expected_ids = {str(value) for value in item.get("expected_citations", [])}
+                cited_ids = {str(value.get("chunk_id", "")) for value in citation_dicts}
+                citation_recall = (
+                    len(expected_ids & cited_ids) / len(expected_ids) if expected_ids else 0.0
+                )
                 judge: JudgeResult = judge_answer(
                     question,
                     state.answer or "",
@@ -136,6 +195,7 @@ def run_evaluation(limit: int = 10, repeats: int = 3, mock: bool = False) -> Pat
                     "faithfulness": judge.scores.faithfulness,
                     "relevance": judge.scores.relevance,
                     "citation_precision": judge.scores.citation_precision,
+                    "citation_recall": round(citation_recall, 6),
                     "latency_ms": round(latency_ms, 3),
                     "token_used": total_tokens,
                     "query_cost": round(

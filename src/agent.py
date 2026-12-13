@@ -12,6 +12,7 @@ from langgraph.graph import END, START, StateGraph
 
 from .cache import QueryCache
 from .deterministic_check import CitationValidationError, validate_citations
+from .graph_retriever import fuse_graph_and_vector
 from .llm import FALLBACK_ANSWER, LLMClient
 from .mcp_client import MCPWebSearchClient
 from .models import AgentState, Citation, Document, NodeTrace
@@ -40,10 +41,19 @@ def build_graph(
     retrieval_mode: str = "hybrid",
     top_k: int = 5,
     chunk_size: int = 512,
+    graph_retriever: Retriever | Any | None = None,
 ) -> Any:
     """Build and compile the agent graph with injectable offline collaborators."""
     model = llm or LLMClient()
     retrieve = retriever or (lambda _question: [])
+    retrieve_graph: Retriever
+    if graph_retriever is None:
+        def retrieve_graph(_question: str) -> list[Document]:
+            return []
+    elif callable(graph_retriever):
+        retrieve_graph = graph_retriever
+    else:
+        retrieve_graph = graph_retriever.retrieve
     web_client = mcp_client or MCPWebSearchClient()
 
     def cache_lookup(state: AgentState) -> AgentState:
@@ -66,16 +76,31 @@ def build_graph(
     def planner(state: AgentState) -> AgentState:
         started = time.perf_counter()
         live = any(word in state.question.casefold() for word in ("today", "latest", "实时"))
+        graph_terms = ("之间关系", "如何影响", "依赖", "链路", "多跳", "关系")
+        strategy = "web" if live else (
+            "graph" if any(term in state.question for term in graph_terms) else "hybrid"
+        )
         result = state.model_copy(update={
             "use_web_search": live,
-            "planner_reasoning": "实时问题使用 WebSearch 占位节点" if live else "使用本地混合检索",
+            "retrieval_strategy": strategy,
+            "planner_reasoning": (
+                "实时问题使用 WebSearch 占位节点"
+                if live
+                else ("关系问题使用 GraphRAG" if strategy == "graph" else "使用本地混合检索")
+            ),
             "request_id": state.request_id or str(uuid.uuid4()),
         })
         return _trace(result, "planner", started, result.planner_reasoning)
 
     def retriever_node(state: AgentState) -> AgentState:
         started = time.perf_counter()
-        documents = retrieve(state.question)
+        vector_documents = retrieve(state.question)
+        if state.retrieval_strategy == "graph":
+            documents = fuse_graph_and_vector(
+                retrieve_graph(state.question), vector_documents, top_k
+            )
+        else:
+            documents = vector_documents
         result = state.model_copy(update={"documents": documents})
         return _trace(result, "retriever", started, f"retrieved {len(documents)} documents")
 
@@ -185,7 +210,7 @@ def build_graph(
         return END if state.answer is not None else "planner"
 
     def choose_retrieval(state: AgentState) -> str:
-        return "web_search" if state.use_web_search else "retriever"
+        return "web_search" if state.retrieval_strategy == "web" else "retriever"
 
     def choose_after_critic(state: AgentState) -> str:
         if model.budget_exceeded:
@@ -233,6 +258,7 @@ def run_agent(
     retrieval_mode: str = "hybrid",
     top_k: int = 5,
     chunk_size: int = 512,
+    graph_retriever: Retriever | Any | None = None,
 ) -> AgentState:
     """Execute the compiled graph and return a Pydantic state."""
     graph = build_graph(
@@ -242,6 +268,7 @@ def run_agent(
         retrieval_mode=retrieval_mode,
         top_k=top_k,
         chunk_size=chunk_size,
+        graph_retriever=graph_retriever,
     )
     result = graph.invoke(AgentState(question=question))
     return result if isinstance(result, AgentState) else AgentState.model_validate(result)
