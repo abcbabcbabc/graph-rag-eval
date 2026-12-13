@@ -12,3 +12,4 @@ mcp<2
 pytest
 mypy
 ruff
+matplotlib==3.10.8
