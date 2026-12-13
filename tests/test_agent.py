@@ -17,6 +17,18 @@ def test_agent_accepts_valid_citation_without_external_model() -> None:
     assert state.citations[0].chunk_id == "known"
 
 
+def test_writer_prompt_includes_chunk_id_and_citation_instruction() -> None:
+    prompts: list[str] = []
+
+    def generate(prompt: str) -> str:
+        prompts.append(prompt)
+        return "supported [[known]]"
+
+    run_agent("question", _documents, LLMClient(generate))
+    assert "[chunk_id:known]" in prompts[0]
+    assert "[[chunk_id]]" in prompts[0]
+
+
 def test_invalid_citation_retries_then_uses_fallback() -> None:
     state = run_agent("question", _documents, LLMClient(lambda _prompt: "[[missing]]"))
     assert state.citations_valid is False
@@ -69,6 +81,25 @@ def test_second_call_hits_cache_without_llm(tmp_path: Path) -> None:
     assert calls == 1
     assert second.answer == "[[known]] supported"
     assert any("cache_hit=true" in trace.output_summary for trace in second.node_traces)
+
+
+def test_invalid_result_is_not_written_to_cache(tmp_path: Path) -> None:
+    calls = 0
+
+    def generate(_prompt: str) -> str:
+        nonlocal calls
+        calls += 1
+        return "unsupported [[missing]]"
+
+    cache = QueryCache(tmp_path / "cache.sqlite3")
+    first = run_agent("invalid cached question", _documents, LLMClient(generate), cache=cache)
+    second = run_agent("invalid cached question", _documents, LLMClient(generate), cache=cache)
+    assert first.citations_valid is False
+    assert second.citations_valid is False
+    assert calls == 6
+    assert all(
+        trace.output_summary != "cache_write=true" for trace in first.node_traces
+    )
 
 
 def test_cache_fingerprint_separates_retrieval_settings(tmp_path: Path) -> None:

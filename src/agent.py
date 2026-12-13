@@ -59,7 +59,7 @@ def build_graph(
             "citations": citations,
             "citations_valid": bool(cached.get("citations_valid", True)),
             "critic_feedback": "cache hit",
-            "request_id": str(cached.get("request_id", "")) or state.request_id or str(uuid.uuid4()),
+            "request_id": state.request_id or str(uuid.uuid4()),
         })
         return _trace(result, "cache", started, "cache_hit=true")
 
@@ -99,8 +99,14 @@ def build_graph(
 
     def writer(state: AgentState) -> AgentState:
         started = time.perf_counter()
-        context = "\n".join(document.text for document in state.documents)
-        answer = model.generate(f"Question: {state.question}\nContext:\n{context}")
+        context = "\n".join(
+            f"[chunk_id:{document.chunk_id}] {document.text}" for document in state.documents
+        )
+        prompt = (
+            f"Question: {state.question}\nContext:\n{context}\n"
+            "回答时在所用证据处标注 [[chunk_id]]。"
+        )
+        answer = model.generate(prompt)
         requested_ids = re.findall(r"\[\[([^\]]+)\]\]", answer)
         if requested_ids:
             source_by_id = {document.chunk_id: document.source for document in state.documents}
@@ -152,7 +158,9 @@ def build_graph(
 
     def cache_write(state: AgentState) -> AgentState:
         started = time.perf_counter()
-        if cache is not None and state.answer is not None:
+        wrote_cache = cache is not None and state.citations_valid
+        if wrote_cache:
+            assert cache is not None
             cache.set(
                 state.question,
                 {
@@ -166,7 +174,12 @@ def build_graph(
                 top_k,
                 chunk_size,
             )
-        return _trace(state, "cache", started, "cache_write=true")
+        return _trace(
+            state,
+            "cache",
+            started,
+            "cache_write=true" if wrote_cache else "cache_write=skipped",
+        )
 
     def choose_after_cache(state: AgentState) -> str:
         return END if state.answer is not None else "planner"

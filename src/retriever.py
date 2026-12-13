@@ -90,3 +90,8 @@ class HybridRetriever:
             key=lambda index: (-float(bm25_scores[index]), self._records[index]["chunk_id"]),
         )[:top_k]
         return [self._records[index]["chunk_id"] for index in bm25_order]
+
+    def records_for_ids(self, chunk_ids: list[str]) -> list[dict[str, Any]]:
+        """Return stored records in the order requested by chunk IDs."""
+        records_by_id = {record["chunk_id"]: record for record in self._records}
+        return [records_by_id[chunk_id] for chunk_id in chunk_ids if chunk_id in records_by_id]
