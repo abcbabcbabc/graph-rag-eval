@@ -98,7 +98,7 @@ def _load_real_graph(retriever: HybridRetriever) -> GraphRetriever:
         )
     with graph_path.open(encoding="utf-8") as handle:
         triples = [Triple.model_validate(item) for item in json.load(handle)]
-    corpus = [Document.model_validate(record) for record in retriever._records]
+    corpus = [Document.model_validate(record) for record in retriever.all_records()]
     return GraphRetriever(triples, corpus)
 
 
@@ -143,6 +143,9 @@ def run_evaluation(limit: int = 10, repeats: int = 3, mock: bool = False) -> Pat
                         ids = retriever.retrieve_vector(question)
                     elif baseline == "bm25":
                         ids = retriever.retrieve_bm25(question)
+                    elif baseline == "graph_hybrid":
+                        records = []
+                        ids = []
                     else:
                         records = retriever.retrieve(question)
                         ids = []

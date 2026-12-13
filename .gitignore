@@ -6,3 +6,13 @@ __pycache__/
 .ruff_cache/
 chroma_db/
 *.pyc
+cache.sqlite3
+.pytest_tmp/
+.pytest_workspace_tmp/
+frontend/node_modules/
+frontend/dist/
+frontend/.npm-cache/
+kg_cache/
+data/kg_store.pkl
+data/graph_triples.json
+docs/assets/kg.png

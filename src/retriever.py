@@ -95,3 +95,7 @@ class HybridRetriever:
         """Return stored records in the order requested by chunk IDs."""
         records_by_id = {record["chunk_id"]: record for record in self._records}
         return [records_by_id[chunk_id] for chunk_id in chunk_ids if chunk_id in records_by_id]
+
+    def all_records(self) -> list[dict[str, Any]]:
+        """Return a copy of every indexed record in index order."""
+        return [dict(record) for record in self._records]

@@ -13,12 +13,14 @@ module = [
     "jieba",
     "sentence_transformers.*",
     "tavily.*",
+    "matplotlib.*",
+    "networkx.*",
 ]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-ra -q"
+addopts = "-ra -q --basetemp=.pytest_tmp"
 python_files = ["test_*.py"]
 
 [tool.ruff]
