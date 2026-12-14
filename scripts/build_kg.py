@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import sys
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
+
+from dotenv import load_dotenv
 
 # Make ``python scripts/build_kg.py`` behave like ``python -m scripts.build_kg``.
 if __package__ in {None, ""}:
@@ -24,6 +27,7 @@ from src.llm import LLMClient
 from src.models import Document
 
 ROOT = Path(__file__).resolve().parents[1]
+load_dotenv(ROOT / ".env")
 
 
 def load_chunk_documents(data_dir: Path) -> list[Document]:
@@ -55,7 +59,15 @@ def _openai_generator(model_name: str, api_key: str) -> Callable[[str], str]:
     """Create an OpenAI-backed prompt callable for ``LLMClient``."""
     from openai import OpenAI
 
-    client = OpenAI(api_key=api_key, base_url=os.getenv("LLM_BASE_URL") or None)
+    client = OpenAI(
+        api_key=api_key,
+        base_url=(
+            os.getenv("LLM_BASE_URL_KG")
+            or os.getenv("DASHSCOPE_BASE_URL")
+            or os.getenv("LLM_BASE_URL")
+            or None
+        ),
+    )
 
     def generate(prompt: str) -> str:
         response: Any = client.chat.completions.create(
@@ -84,11 +96,19 @@ def build_kg(
         return total, cache_hits
 
     model_name = os.getenv("LLM_MODEL_KG", "")
-    api_key = os.getenv("OPENAI_API_KEY", "")
+    api_key = (
+        os.getenv("LLM_API_KEY_KG")
+        or os.getenv("DASHSCOPE_API_KEY")
+        or os.getenv("OPENAI_API_KEY", "")
+    )
     if not model_name or not api_key:
-        raise RuntimeError("OPENAI_API_KEY and LLM_MODEL_KG are required for KG extraction")
+        raise RuntimeError(
+            "LLM_MODEL_KG and one of LLM_API_KEY_KG, DASHSCOPE_API_KEY, or OPENAI_API_KEY "
+            "are required for KG extraction"
+        )
 
-    llm = LLMClient(model=_openai_generator(model_name, api_key))
+    budget = sum(len(doc.text) + 256 for doc in documents)
+    llm = LLMClient(model=_openai_generator(model_name, api_key), budget=budget)
     triples = extract_triples(documents, llm, cache_dir)
     build_graph_from_triples(triples, store_path)
     triples_path.parent.mkdir(parents=True, exist_ok=True)
@@ -110,13 +130,19 @@ def _parse_args() -> argparse.Namespace:
 
 def main() -> None:
     args = _parse_args()
-    build_kg(
+    total, cache_hits = build_kg(
         data_dir=args.data_dir,
         cache_dir=args.cache_dir,
         store_path=args.store_path,
         triples_path=args.triples_path,
         dry_run=args.dry_run,
     )
+    if not args.dry_run:
+        triples = json.loads(args.triples_path.read_text(encoding="utf-8"))
+        print(
+            f"KG 构建完成：处理 {total} 个 chunk（缓存命中 {cache_hits} 个），"
+            f"抽取 {len(triples)} 条三元组，输出到 {args.triples_path}"
+        )
 
 
 if __name__ == "__main__":
