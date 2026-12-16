@@ -1,0 +1,47 @@
+name: Evaluation
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 2 * * *"
+
+permissions:
+  contents: read
+
+jobs:
+  eval:
+    runs-on: ubuntu-latest
+    env:
+      PYTHONUTF8: "1"
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+      DASHSCOPE_API_KEY: ${{ secrets.DASHSCOPE_API_KEY }}
+      TAVILY_API_KEY: ${{ secrets.TAVILY_API_KEY }}
+      LLM_MODEL_WRITER: ${{ secrets.LLM_MODEL_WRITER }}
+      LLM_MODEL_JUDGE: ${{ secrets.LLM_MODEL_JUDGE }}
+      LLM_MODEL_KG: ${{ secrets.LLM_MODEL_KG }}
+      LLM_API_KEY_KG: ${{ secrets.LLM_API_KEY_KG }}
+      LLM_BASE_URL: https://api.deepseek.com/v1
+      LLM_BASE_URL_JUDGE: https://dashscope.aliyuncs.com/compatible-mode/v1
+      LLM_BASE_URL_KG: https://dashscope.aliyuncs.com/compatible-mode/v1
+      WRITER_INPUT_PRICE_PER_1K: "0.00028"
+      WRITER_OUTPUT_PRICE_PER_1K: "0.00042"
+      JUDGE_INPUT_PRICE_PER_1K: "0.000338"
+      JUDGE_OUTPUT_PRICE_PER_1K: "0.001352"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install Python dependencies
+        run: python -m pip install --no-cache-dir -r requirements.txt
+      - name: Rebuild retrieval index
+        run: python scripts/rebuild_index.py
+      - name: Build knowledge graph
+        run: python scripts/build_kg.py
+      - name: Run evaluation
+        run: python -m eval.eval_runner --limit 40 --repeats 3
+      - name: Upload evaluation report
+        uses: actions/upload-artifact@v4
+        with:
+          name: eval-report
+          path: eval_report.csv
