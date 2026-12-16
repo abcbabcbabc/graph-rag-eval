@@ -16,3 +16,8 @@ kg_cache/
 data/kg_store.pkl
 data/graph_triples.json
 docs/assets/kg.png
+*.tsbuildinfo
+frontend/vite.config.js
+frontend/vite.config.d.ts
+scripts/trial_report.csv
+.pytest_tmp*/
