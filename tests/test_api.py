@@ -1,3 +1,5 @@
+from pathlib import Path
+
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from pytest import MonkeyPatch
@@ -56,8 +58,14 @@ def test_research_maps_invalid_parameters_to_400() -> None:
 
 
 def test_research_graph_strategy_uses_graph_retriever(
-    monkeypatch: MonkeyPatch,
+    monkeypatch: MonkeyPatch, tmp_path: Path
 ) -> None:
+    data_dir = tmp_path / "data"
+    data_dir.mkdir()
+    (data_dir / "kg_store.pkl").write_bytes(b"")
+    (data_dir / "graph_triples.json").write_text("[]", encoding="utf-8")
+    monkeypatch.setattr(api, "__file__", str(tmp_path / "src" / "api.py"))
+
     class FakeHybridRetriever:
         def all_records(self) -> list[dict[str, object]]:
             return [{"chunk_id": "graph-1", "text": "evidence", "source": "test"}]
