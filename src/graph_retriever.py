@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
-import re
 from collections import defaultdict, deque
 from collections.abc import Iterable
+
+import jieba
 
 from .models import Document, Triple
 from .retriever import reciprocal_rank_fusion
@@ -44,7 +45,7 @@ class GraphRetriever:
 
     @staticmethod
     def _terms(text: str) -> set[str]:
-        return {term.casefold() for term in re.findall(r"[\w\u4e00-\u9fff]+", text) if term}
+        return {term.casefold() for term in jieba.lcut(text) if term.strip()}
 
     def link_entities(self, question: str) -> list[str]:
         question_terms = self._terms(question)
@@ -92,8 +93,8 @@ def fuse_graph_and_vector(
 ) -> list[Document]:
     """Fuse graph and vector evidence with deterministic reciprocal-rank fusion."""
     order = reciprocal_rank_fusion(
-        [document.chunk_id for document in graph_documents],
         [document.chunk_id for document in vector_documents],
+        [document.chunk_id for document in graph_documents],
     )
     by_id = {document.chunk_id: document for document in [*graph_documents, *vector_documents]}
     return [by_id[chunk_id] for chunk_id in order[:top_k] if chunk_id in by_id]

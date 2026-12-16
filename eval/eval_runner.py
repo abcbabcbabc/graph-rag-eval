@@ -6,21 +6,25 @@ import argparse
 import csv
 import json
 import os
+import re
 import time
 import uuid
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any, cast
 
+from dotenv import load_dotenv
+
 from src.agent import run_agent
 from src.graph_retriever import GraphRetriever, fuse_graph_and_vector
 from src.llm import LLMClient
-from src.models import Document, Triple
+from src.models import AgentState, Document, Triple
 from src.retriever import HybridRetriever
 
 from .judge import JudgeResult, judge_answer
 
 ROOT = Path(__file__).resolve().parents[1]
+load_dotenv(ROOT / ".env")
 GOLDEN_PATH = ROOT / "eval" / "golden_qa.json"
 REPORT_PATH = ROOT / "eval_report.csv"
 BASELINES = ("zero_retrieval", "vector", "bm25", "hybrid", "graph_hybrid")
@@ -34,8 +38,9 @@ def _writer_factory(mock: bool) -> Callable[[str], str]:
     if mock:
         def mock_writer(prompt: str) -> str:
             marker = ""
-            if "chunk_id:" in prompt:
-                marker = "[[" + prompt.split("chunk_id:")[-1].split("]")[0] + "]]"
+            match = re.search(r"\[chunk_id:([^\]\n]+)\]", prompt)
+            if match:
+                marker = "[[" + match.group(1) + "]]"
             return "基于检索证据生成的离线试跑答案。" + marker
 
         return mock_writer
@@ -154,9 +159,7 @@ def run_evaluation(limit: int = 10, repeats: int = 3, mock: bool = False) -> Pat
                 documents = _documents(records)
                 if baseline == "graph_hybrid" and not mock:
                     assert retriever is not None and real_graph is not None
-                    vector_documents = _documents(retriever.records_for_ids(
-                        retriever.retrieve(question)
-                    ))
+                    vector_documents = _documents(retriever.retrieve(question))
                     graph_documents = real_graph.retrieve(question)
                     documents = fuse_graph_and_vector(graph_documents, vector_documents)
                 writer = LLMClient(model=_writer_factory(mock))
@@ -168,30 +171,41 @@ def run_evaluation(limit: int = 10, repeats: int = 3, mock: bool = False) -> Pat
                     return fixed_documents
 
                 execution_question = question.replace("实时", "当前") if mock else question
-                state = run_agent(
-                    execution_question,
-                    retriever=fixed_retriever,
-                    llm=writer,
-                    cache=None,
-                    retrieval_mode=baseline,
-                )
+                state: AgentState | None = None
+                if baseline == "zero_retrieval":
+                    answer = writer.generate(execution_question)
+                    citation_dicts: list[dict[str, Any]] = []
+                    request_id = str(uuid.uuid4())
+                    trace_dicts: list[dict[str, Any]] = []
+                else:
+                    state = run_agent(
+                        execution_question,
+                        retriever=fixed_retriever,
+                        llm=writer,
+                        cache=None,
+                        retrieval_mode=baseline,
+                    )
+                    answer = state.answer or ""
+                    citation_dicts = [citation.model_dump() for citation in state.citations]
+                    request_id = state.request_id or str(uuid.uuid4())
+                    trace_dicts = [trace.model_dump() for trace in state.node_traces]
                 latency_ms = (time.perf_counter() - started) * 1000
-                citation_dicts = [citation.model_dump() for citation in state.citations]
                 expected_ids = {str(value) for value in item.get("expected_citations", [])}
                 cited_ids = {str(value.get("chunk_id", "")) for value in citation_dicts}
                 citation_recall = (
                     len(expected_ids & cited_ids) / len(expected_ids) if expected_ids else 0.0
                 )
+                cited_chunk_ids = ";".join(sorted(cited_ids - {""}))
                 judge: JudgeResult = judge_answer(
                     question,
-                    state.answer or "",
+                    answer,
                     [doc.model_dump() for doc in documents],
                     citation_dicts,
                     mock=mock,
                 )
-                total_tokens = state.token_used + judge.input_tokens + judge.output_tokens
+                total_tokens = writer.token_used + judge.input_tokens + judge.output_tokens
                 rows.append({
-                    "request_id": state.request_id or str(uuid.uuid4()),
+                    "request_id": request_id,
                     "question": question,
                     "baseline": baseline,
                     "repeat": repeat,
@@ -199,16 +213,21 @@ def run_evaluation(limit: int = 10, repeats: int = 3, mock: bool = False) -> Pat
                     "relevance": judge.scores.relevance,
                     "citation_precision": judge.scores.citation_precision,
                     "citation_recall": round(citation_recall, 6),
+                    "cited_chunk_ids": cited_chunk_ids,
                     "latency_ms": round(latency_ms, 3),
                     "token_used": total_tokens,
                     "query_cost": round(
-                        _cost(writer.token_used, 0, "writer")
+                        _cost(
+                            writer.token_used,
+                            LLMClient.count_tokens(answer),
+                            "writer",
+                        )
                         + _cost(judge.input_tokens, judge.output_tokens, "judge"),
                         8,
                     ),
                     "cache_hit": False,
                     "trace": json.dumps(
-                        [trace.model_dump() for trace in state.node_traces], ensure_ascii=False
+                        trace_dicts, ensure_ascii=False
                     ),
                 })
     with REPORT_PATH.open("w", newline="", encoding="utf-8") as handle:

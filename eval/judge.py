@@ -4,9 +4,14 @@ from __future__ import annotations
 
 import json
 import os
+from pathlib import Path
 from typing import Any
 
+from dotenv import load_dotenv
 from pydantic import BaseModel, Field
+
+ROOT = Path(__file__).resolve().parents[1]
+load_dotenv(ROOT / ".env")
 
 
 class JudgeScores(BaseModel):
@@ -57,12 +62,27 @@ def judge_answer(
     if mock:
         scores = _mock_score(question, answer, citations)
         return JudgeResult(scores=scores, model="mock-judge")
-    api_key = os.getenv("OPENAI_API_KEY", "")
+    api_key = (
+        os.getenv("LLM_API_KEY_JUDGE")
+        or os.getenv("DASHSCOPE_API_KEY")
+        or os.getenv("OPENAI_API_KEY", "")
+    )
     if not api_key or not model_name:
-        raise RuntimeError("OPENAI_API_KEY and LLM_MODEL_JUDGE are required for judging")
+        raise RuntimeError(
+            "LLM_MODEL_JUDGE and one of LLM_API_KEY_JUDGE, DASHSCOPE_API_KEY, or "
+            "OPENAI_API_KEY are required for judging"
+        )
     from openai import OpenAI
 
-    client = OpenAI(api_key=api_key, base_url=os.getenv("LLM_BASE_URL") or None)
+    client = OpenAI(
+        api_key=api_key,
+        base_url=(
+            os.getenv("LLM_BASE_URL_JUDGE")
+            or os.getenv("DASHSCOPE_BASE_URL")
+            or os.getenv("LLM_BASE_URL")
+            or None
+        ),
+    )
     prompt = json.dumps(
         {"question": question, "answer": answer, "documents": documents, "citations": citations},
         ensure_ascii=False,

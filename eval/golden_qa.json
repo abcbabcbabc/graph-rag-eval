@@ -2,201 +2,322 @@
   {
     "question": "什么是 AI Agent，它与传统聊天机器人有什么区别？",
     "golden_answer": "AI Agent 能感知任务环境、规划步骤并调用工具完成目标，而传统聊天机器人通常围绕固定轮次生成回复。",
-    "expected_citations": []
+    "expected_citations": [
+      "01_agent_basics-000000-662765b554e28da1",
+      "01_agent_basics-000001-dbe817f252933b88"
+    ]
   },
   {
     "question": "ReAct 方法如何结合推理与行动？",
     "golden_answer": "ReAct 交替产出可解释的思考步骤和工具行动，并利用行动结果继续推理。",
-    "expected_citations": []
+    "expected_citations": [
+      "02_react-000000-d221822f127ff7e7",
+      "02_react-000001-407de7b01f58470a"
+    ]
   },
   {
     "question": "多智能体系统中的 Planner、Retriever、Writer、Critic 分别承担什么职责？",
     "golden_answer": "Planner 分解任务，Retriever 获取证据，Writer 组织答案，Critic 检查答案与引用并触发修订。",
-    "expected_citations": []
+    "expected_citations": [
+      "03_multi_agent_orchestration-000000-35473ff87ca9da57",
+      "03_multi_agent_orchestration-000001-48bb506821b49557",
+      "03_multi_agent_orchestration-000002-d022e87aa4d9a331"
+    ]
   },
   {
     "question": "RAG 为什么要把检索结果提供给生成模型？",
     "golden_answer": "检索结果提供可追溯的外部证据，能够降低模型仅凭参数记忆回答时的事实错误。",
-    "expected_citations": []
+    "expected_citations": [
+      "04_rag_fundamentals-000000-4b0b34ff6cdf58d4",
+      "04_rag_fundamentals-000001-0ed6423a06f803f7"
+    ]
   },
   {
     "question": "向量检索和 BM25 关键词检索各自擅长什么？",
     "golden_answer": "向量检索擅长语义相似表达，BM25 擅长精确词项、实体和数字匹配，二者可互补。",
-    "expected_citations": []
+    "expected_citations": [
+      "05_hybrid_retrieval_rrf-000000-46a2398af1b7442c",
+      "05_hybrid_retrieval_rrf-000001-50af18ef5e928f40"
+    ]
   },
   {
     "question": "RRF 如何融合多个排序结果？",
     "golden_answer": "RRF 为每个结果按排名累加 1/(k+rank) 的分数，再按总分排序。",
-    "expected_citations": []
+    "expected_citations": [
+      "05_hybrid_retrieval_rrf-000000-46a2398af1b7442c",
+      "05_hybrid_retrieval_rrf-000001-50af18ef5e928f40"
+    ]
   },
   {
     "question": "为什么 Agent 的引用需要先做确定性校验？",
     "golden_answer": "确定性校验可以先阻断不存在或不属于本次检索结果的 chunk_id，避免把无效证据交给语义审查。",
-    "expected_citations": []
+    "expected_citations": [
+      "06_citation_validation_critic-000000-ee6e76206a50ab4b",
+      "06_citation_validation_critic-000001-346e9cf222324ee2"
+    ]
   },
   {
     "question": "Agent 工作流中的 Critic 重试通常如何避免无限循环？",
     "golden_answer": "状态中记录重试次数，条件边在通过时结束，在失败且未达上限时回到 Writer，达到上限后返回保守答案。",
-    "expected_citations": []
+    "expected_citations": [
+      "14_retries_fallback_api-000000-a9c0d345be939f62",
+      "14_retries_fallback_api-000001-a05fd713393cf110"
+    ]
   },
   {
     "question": "如何评估一个 RAG Agent 的 Faithfulness？",
     "golden_answer": "检查答案中的关键断言是否能被提供的检索证据支持，并用明确的评分量表记录支持程度。",
-    "expected_citations": []
+    "expected_citations": [
+      "11_rag_evaluation_baselines-000000-091cc59c3213072d",
+      "11_rag_evaluation_baselines-000001-6d9146724116ef69"
+    ]
   },
   {
     "question": "为什么评测时需要同时比较零检索、纯向量、纯 BM25 和全链路？",
     "golden_answer": "四组基线能把检索方式和多 Agent 编排带来的增益拆开，避免只报告全链路而无法解释改进来源。",
-    "expected_citations": []
+    "expected_citations": [
+      "11_rag_evaluation_baselines-000000-091cc59c3213072d",
+      "11_rag_evaluation_baselines-000001-6d9146724116ef69"
+    ]
   },
   {
     "question": "Agent 工具调用为什么需要超时与失败降级？",
     "golden_answer": "超时限制可以避免工作流无限等待，失败降级让系统返回带状态标记的可控结果。",
-    "expected_citations": []
+    "expected_citations": [
+      "07_tool_use_planning_errors-000000-c3f098fd56b4c074",
+      "07_tool_use_planning_errors-000001-68cf992f26b889fa"
+    ]
   },
   {
     "question": "什么是 tool-use planning？",
     "golden_answer": "tool-use planning 是根据任务选择工具、组织参数并安排调用顺序的过程。",
-    "expected_citations": []
+    "expected_citations": [
+      "07_tool_use_planning_errors-000000-c3f098fd56b4c074",
+      "07_tool_use_planning_errors-000001-68cf992f26b889fa"
+    ]
   },
   {
     "question": "Agent 如何处理工具返回的错误？",
     "golden_answer": "Agent 应读取错误状态，记录原因并重试、改用替代工具或返回保守结果。",
-    "expected_citations": []
+    "expected_citations": [
+      "07_tool_use_planning_errors-000000-c3f098fd56b4c074",
+      "07_tool_use_planning_errors-000001-68cf992f26b889fa"
+    ]
   },
   {
     "question": "为什么需要限制 Agent 的 token 预算？",
     "golden_answer": "预算限制能控制单次请求成本，并在超限时及时切换到保守答案。",
-    "expected_citations": []
+    "expected_citations": [
+      "08_token_trace_cache-000000-5b8c71bb0b3e126c",
+      "08_token_trace_cache-000001-2823952fbc073ee8"
+    ]
   },
   {
     "question": "结构化 trace 对 Agent 评测有什么作用？",
     "golden_answer": "结构化 trace 记录节点输入输出、耗时和 token，使结果能够回溯并定位瓶颈。",
-    "expected_citations": []
+    "expected_citations": [
+      "08_token_trace_cache-000000-5b8c71bb0b3e126c",
+      "08_token_trace_cache-000001-2823952fbc073ee8"
+    ]
   },
   {
     "question": "查询缓存为什么需要包含检索配置指纹？",
     "golden_answer": "同一问题在不同检索配置下可能得到不同证据，配置指纹能避免错误复用缓存。",
-    "expected_citations": []
+    "expected_citations": [
+      "08_token_trace_cache-000000-5b8c71bb0b3e126c",
+      "08_token_trace_cache-000001-2823952fbc073ee8"
+    ]
   },
   {
     "question": "BM25 中词频和逆文档频率分别表示什么？",
     "golden_answer": "词频衡量词在文档中的出现程度，逆文档频率衡量词在语料中的区分度。",
-    "expected_citations": []
+    "expected_citations": [
+      "09_bm25_chinese_tokenization-000000-d3ea7a341cf86c9a",
+      "09_bm25_chinese_tokenization-000001-3a8b8c704a105c02"
+    ]
   },
   {
     "question": "中文 RAG 为什么需要分词？",
     "golden_answer": "中文文本没有天然空格边界，分词能让 BM25 获得可比较的词项。",
-    "expected_citations": []
+    "expected_citations": [
+      "09_bm25_chinese_tokenization-000000-d3ea7a341cf86c9a",
+      "09_bm25_chinese_tokenization-000001-3a8b8c704a105c02"
+    ]
   },
   {
     "question": "向量数据库中的 metadata 有什么用途？",
     "golden_answer": "metadata 保存来源和 chunk_id 等追溯信息，便于过滤、引用和审计。",
-    "expected_citations": []
+    "expected_citations": [
+      "10_chunking_metadata_ids-000000-3ced2726bfba4e83",
+      "10_chunking_metadata_ids-000001-eba3dafdb2cf05e7"
+    ]
   },
   {
     "question": "为什么 chunk 需要全局唯一 ID？",
     "golden_answer": "唯一 ID 能稳定关联文本、检索结果和引用，避免跨文档同名片段混淆。",
-    "expected_citations": []
+    "expected_citations": [
+      "10_chunking_metadata_ids-000000-3ced2726bfba4e83",
+      "10_chunking_metadata_ids-000001-eba3dafdb2cf05e7"
+    ]
   },
   {
     "question": "切块重叠有什么好处？",
     "golden_answer": "相邻块保留少量重叠可以减少跨边界语义被截断的概率。",
-    "expected_citations": []
+    "expected_citations": [
+      "10_chunking_metadata_ids-000000-3ced2726bfba4e83",
+      "10_chunking_metadata_ids-000001-eba3dafdb2cf05e7"
+    ]
   },
   {
     "question": "切块过大可能带来什么问题？",
     "golden_answer": "块过大会增加上下文成本，也会把不相关内容一起送入生成模型。",
-    "expected_citations": []
+    "expected_citations": [
+      "10_chunking_metadata_ids-000000-3ced2726bfba4e83",
+      "10_chunking_metadata_ids-000001-eba3dafdb2cf05e7"
+    ]
   },
   {
     "question": "RAG 中的 citation recall 如何理解？",
     "golden_answer": "citation recall 衡量答案需要引用的支持证据中有多少被实际引用。",
-    "expected_citations": []
+    "expected_citations": [
+      "11_rag_evaluation_baselines-000000-091cc59c3213072d",
+      "11_rag_evaluation_baselines-000001-6d9146724116ef69"
+    ]
   },
   {
     "question": "Citation precision 与 citation recall 有什么区别？",
     "golden_answer": "precision 关注引用是否都相关，recall 关注所需支持证据是否被覆盖。",
-    "expected_citations": []
+    "expected_citations": [
+      "11_rag_evaluation_baselines-000000-091cc59c3213072d",
+      "11_rag_evaluation_baselines-000001-6d9146724116ef69"
+    ]
   },
   {
     "question": "为什么评测要报告标准差？",
     "golden_answer": "标准差反映重复运行的波动，让平均分之外的稳定性可见。",
-    "expected_citations": []
+    "expected_citations": [
+      "11_rag_evaluation_baselines-000000-091cc59c3213072d",
+      "11_rag_evaluation_baselines-000001-6d9146724116ef69"
+    ]
   },
   {
     "question": "零检索 baseline 的作用是什么？",
     "golden_answer": "零检索提供仅依赖模型自身知识的参照点，用来衡量检索带来的增益。",
-    "expected_citations": []
+    "expected_citations": [
+      "11_rag_evaluation_baselines-000000-091cc59c3213072d",
+      "11_rag_evaluation_baselines-000001-6d9146724116ef69"
+    ]
   },
   {
     "question": "纯向量 baseline 的作用是什么？",
     "golden_answer": "纯向量组隔离语义召回能力，便于与 BM25 和混合检索比较。",
-    "expected_citations": []
+    "expected_citations": [
+      "11_rag_evaluation_baselines-000000-091cc59c3213072d",
+      "11_rag_evaluation_baselines-000001-6d9146724116ef69"
+    ]
   },
   {
     "question": "纯 BM25 baseline 的作用是什么？",
     "golden_answer": "纯 BM25 组隔离关键词召回能力，尤其适合实体和精确词项。",
-    "expected_citations": []
+    "expected_citations": [
+      "11_rag_evaluation_baselines-000000-091cc59c3213072d",
+      "11_rag_evaluation_baselines-000001-6d9146724116ef69"
+    ]
   },
   {
     "question": "全链路 baseline 包含哪些环节？",
     "golden_answer": "全链路通常包含规划、混合检索、答案生成和引用审查。",
-    "expected_citations": []
+    "expected_citations": [
+      "11_rag_evaluation_baselines-000000-091cc59c3213072d",
+      "11_rag_evaluation_baselines-000001-6d9146724116ef69"
+    ]
   },
   {
     "question": "为什么 judge 需要固定 rubric？",
     "golden_answer": "固定 rubric 减少不同题目和重复运行之间的评分口径漂移。",
-    "expected_citations": []
+    "expected_citations": [
+      "12_judge_rubric_repetition-000000-2b9f82707d1adc37",
+      "12_judge_rubric_repetition-000001-fd784a3aec27b8f0"
+    ]
   },
   {
     "question": "单 LLM judge 重复三次有什么作用？",
     "golden_answer": "重复评分并取均值和标准差可以降低单次生成噪声的影响。",
-    "expected_citations": []
+    "expected_citations": [
+      "12_judge_rubric_repetition-000000-2b9f82707d1adc37",
+      "12_judge_rubric_repetition-000001-fd784a3aec27b8f0"
+    ]
   },
   {
     "question": "为什么生成测试集的模型不能和 judge 相同？",
     "golden_answer": "使用不同模型能降低测试集语言习惯与评分模型重合造成的偏差。",
-    "expected_citations": []
+    "expected_citations": [
+      "12_judge_rubric_repetition-000000-2b9f82707d1adc37",
+      "12_judge_rubric_repetition-000001-fd784a3aec27b8f0"
+    ]
   },
   {
     "question": "Agent planner 如何判断是否需要实时搜索？",
     "golden_answer": "Planner 可根据问题中的时间敏感意图和实时数据需求设置 web search 标志。",
-    "expected_citations": []
+    "expected_citations": [
+      "13_websearch_evidence-000000-d197e8e4f84eb7e7",
+      "13_websearch_evidence-000001-9515678e057f4ffa"
+    ]
   },
   {
     "question": "实时搜索结果如何进入统一 RAG 流程？",
     "golden_answer": "搜索结果可映射成带伪 chunk_id、文本和来源 URL 的 Document。",
-    "expected_citations": []
+    "expected_citations": [
+      "13_websearch_evidence-000000-d197e8e4f84eb7e7",
+      "13_websearch_evidence-000001-9515678e057f4ffa"
+    ]
   },
   {
     "question": "为什么 WebSearch 结果也要带 source？",
     "golden_answer": "source 让实时证据可以被用户追溯，并支持引用精度检查。",
-    "expected_citations": []
+    "expected_citations": [
+      "13_websearch_evidence-000000-d197e8e4f84eb7e7",
+      "13_websearch_evidence-000001-9515678e057f4ffa"
+    ]
   },
   {
     "question": "Critic 失败时为什么不应抛异常？",
     "golden_answer": "抛异常会中断图执行，状态标志和条件边能把失败转成可控重试。",
-    "expected_citations": []
+    "expected_citations": [
+      "06_citation_validation_critic-000000-ee6e76206a50ab4b",
+      "06_citation_validation_critic-000001-346e9cf222324ee2"
+    ]
   },
   {
     "question": "Agent 重试次数上限的意义是什么？",
     "golden_answer": "上限防止无效循环，并保证最终能进入兜底节点返回结果。",
-    "expected_citations": []
+    "expected_citations": [
+      "14_retries_fallback_api-000000-a9c0d345be939f62",
+      "14_retries_fallback_api-000001-a05fd713393cf110"
+    ]
   },
   {
     "question": "什么是保守兜底答案？",
     "golden_answer": "保守兜底答案明确说明没有可靠引用，避免把未经验证的内容伪装成证据支持。",
-    "expected_citations": []
+    "expected_citations": [
+      "14_retries_fallback_api-000000-a9c0d345be939f62",
+      "14_retries_fallback_api-000001-a05fd713393cf110"
+    ]
   },
   {
     "question": "为什么 API 不应直接暴露 AgentState？",
     "golden_answer": "内部状态包含编排细节，独立请求响应模型能稳定接口并控制对外字段。",
-    "expected_citations": []
+    "expected_citations": [
+      "14_retries_fallback_api-000000-a9c0d345be939f62",
+      "14_retries_fallback_api-000001-a05fd713393cf110"
+    ]
   },
   {
     "question": "RAG 评测中的 latency 应如何记录？",
     "golden_answer": "latency 应从请求开始到结果完成测量，并与 request_id 和 trace 一起保存。",
-    "expected_citations": []
+    "expected_citations": [
+      "11_rag_evaluation_baselines-000000-091cc59c3213072d",
+      "11_rag_evaluation_baselines-000001-6d9146724116ef69"
+    ]
   }
 ]

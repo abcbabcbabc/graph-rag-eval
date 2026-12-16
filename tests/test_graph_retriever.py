@@ -45,6 +45,26 @@ def test_graph_and_vector_fusion_is_deterministic() -> None:
     assert [doc.chunk_id for doc in fused] != [doc.chunk_id for doc in docs]
 
 
+def test_vector_documents_win_equal_rank_fusion_ties() -> None:
+    graph = [Document(chunk_id="graph", text="graph", source="g")]
+    vector = [Document(chunk_id="vector", text="vector", source="v")]
+    assert [doc.chunk_id for doc in fuse_graph_and_vector(graph, vector, top_k=1)] == ["vector"]
+
+
+def test_empty_graph_preserves_vector_order() -> None:
+    vector = _docs()
+    assert [doc.chunk_id for doc in fuse_graph_and_vector([], vector)] == ["c1", "c2"]
+
+
+def test_entity_linking_uses_chinese_word_boundaries() -> None:
+    docs = [Document(chunk_id="c1", text="检索证据", source="a")]
+    retriever = GraphRetriever(
+        [Triple(subject="向量检索", predicate="支持", object="RAG", source_chunk_id="c1")],
+        docs,
+    )
+    assert retriever.link_entities("向量检索如何支持 RAG") == ["RAG", "向量检索"]
+
+
 def test_mock_graph_triple_source_chunk_is_legal() -> None:
     graph_documents, triples = _mock_graph("什么是 AI Agent？")
     assert {triple.source_chunk_id for triple in triples} <= {
