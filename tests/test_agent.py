@@ -3,6 +3,7 @@ from pathlib import Path
 from src.agent import run_agent
 from src.cache import QueryCache
 from src.llm import FALLBACK_ANSWER, LLMClient
+from src.mcp_client import MCPSearchResult, MCPWebSearchClient
 from src.models import Document
 
 
@@ -107,3 +108,68 @@ def test_cache_fingerprint_separates_retrieval_settings(tmp_path: Path) -> None:
     cache.set("question", {"answer": "cached"}, retrieval_mode="hybrid", top_k=5)
     assert cache.get("question", retrieval_mode="vector", top_k=5) is None
     assert cache.get("question", retrieval_mode="hybrid", top_k=10) is None
+
+
+def test_explicit_vector_mode_disables_web_routing() -> None:
+    calls = 0
+
+    async def web_search(_question: str, _max_results: int) -> MCPSearchResult:
+        nonlocal calls
+        calls += 1
+        return MCPSearchResult()
+
+    state = run_agent(
+        "\u5b9e\u65f6 AI Agent \u65b0\u95fb",
+        _documents,
+        LLMClient(lambda _prompt: "supported [[known]]"),
+        retrieval_mode="vector",
+        mcp_client=MCPWebSearchClient(caller=web_search),
+    )
+    assert calls == 0
+    assert state.use_web_search is False
+    assert state.retrieval_strategy == "hybrid"
+    assert state.planner_reasoning == (
+        "\u663e\u5f0f retrieval_mode\uff1a\u7981\u7528\u81ea\u52a8\u8def\u7531"
+    )
+
+
+def test_web_documents_are_truncated() -> None:
+    long_text = "x" * 600
+
+    async def web_search(_question: str, _max_results: int) -> MCPSearchResult:
+        return MCPSearchResult(
+            documents=[Document(chunk_id="remote", text=long_text, source="web")]
+        )
+
+    state = run_agent(
+        "\u5b9e\u65f6 AI Agent \u65b0\u95fb",
+        llm=LLMClient(lambda _prompt: "supported [[web-1]]"),
+        mcp_client=MCPWebSearchClient(caller=web_search),
+    )
+    assert len(state.documents) == 1
+    assert state.documents[0].text == long_text[:500]
+
+
+def test_long_context_retry_does_not_hit_budget() -> None:
+    documents = [
+        Document(chunk_id="known", text="a" * 1500, source="test"),
+        Document(chunk_id="second", text="b" * 1500, source="test"),
+        Document(chunk_id="omitted", text="c" * 1500, source="test"),
+    ]
+    prompts: list[str] = []
+
+    def generate(prompt: str) -> str:
+        prompts.append(prompt)
+        return "[[missing]]" if len(prompts) == 1 else "supported [[known]]"
+
+    state = run_agent(
+        "question",
+        lambda _question: documents,
+        LLMClient(generate),
+        retrieval_mode="vector",
+    )
+    assert state.citations_valid is True
+    assert state.answer == "supported [[known]]"
+    assert state.answer != FALLBACK_ANSWER
+    assert len(prompts) == 2
+    assert "[chunk_id:omitted]" not in prompts[0]

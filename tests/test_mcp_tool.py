@@ -1,10 +1,12 @@
 import asyncio
 
+from _pytest.monkeypatch import MonkeyPatch
+
 from src.mcp_client import MCPSearchResult, MCPWebSearchClient
 from src.mcp_server import TavilySearchResponse, web_search
 
 
-def test_web_search_tool_calls_tavily_with_schema(monkeypatch) -> None:
+def test_web_search_tool_calls_tavily_with_schema(monkeypatch: MonkeyPatch) -> None:
     class Response:
         def raise_for_status(self) -> None:
             return None

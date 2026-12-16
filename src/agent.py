@@ -18,6 +18,8 @@ from .mcp_client import MCPWebSearchClient
 from .models import AgentState, Citation, Document, NodeTrace
 
 Retriever = Callable[[str], list[Document]]
+WEB_SNIPPET_MAX_CHARS = 500
+CONTEXT_MAX_CHARS = 4000
 
 
 def _trace(
@@ -38,7 +40,7 @@ def build_graph(
     llm: LLMClient | None = None,
     mcp_client: MCPWebSearchClient | None = None,
     cache: QueryCache | None = None,
-    retrieval_mode: str = "hybrid",
+    retrieval_mode: str = "auto",
     top_k: int = 5,
     chunk_size: int = 512,
     graph_retriever: Retriever | Any | None = None,
@@ -75,19 +77,38 @@ def build_graph(
 
     def planner(state: AgentState) -> AgentState:
         started = time.perf_counter()
-        live = any(word in state.question.casefold() for word in ("today", "latest", "实时"))
-        graph_terms = ("之间关系", "如何影响", "依赖", "链路", "多跳", "关系")
-        strategy = "web" if live else (
-            "graph" if any(term in state.question for term in graph_terms) else "hybrid"
-        )
+        if retrieval_mode == "auto":
+            live = any(
+                word in state.question.casefold()
+                for word in ("today", "latest", "\u5b9e\u65f6")
+            )
+            graph_terms = (
+                "\u4e4b\u95f4\u5173\u7cfb",
+                "\u5982\u4f55\u5f71\u54cd",
+                "\u4f9d\u8d56",
+                "\u94fe\u8def",
+                "\u591a\u8df3",
+                "\u5173\u7cfb",
+            )
+            strategy = "web" if live else (
+                "graph" if any(term in state.question for term in graph_terms) else "hybrid"
+            )
+            if live:
+                reasoning = (
+                    "\u5b9e\u65f6\u95ee\u9898\u4f7f\u7528 WebSearch \u5360\u4f4d\u8282\u70b9"
+                )
+            elif strategy == "graph":
+                reasoning = "\u5173\u7cfb\u95ee\u9898\u4f7f\u7528 GraphRAG"
+            else:
+                reasoning = "\u4f7f\u7528\u672c\u5730\u6df7\u5408\u68c0\u7d22"
+        else:
+            strategy = "graph" if retrieval_mode in {"graph", "graph_hybrid"} else "hybrid"
+            live = False
+            reasoning = "\u663e\u5f0f retrieval_mode\uff1a\u7981\u7528\u81ea\u52a8\u8def\u7531"
         result = state.model_copy(update={
             "use_web_search": live,
             "retrieval_strategy": strategy,
-            "planner_reasoning": (
-                "实时问题使用 WebSearch 占位节点"
-                if live
-                else ("关系问题使用 GraphRAG" if strategy == "graph" else "使用本地混合检索")
-            ),
+            "planner_reasoning": reasoning,
             "request_id": state.request_id or str(uuid.uuid4()),
         })
         return _trace(result, "planner", started, result.planner_reasoning)
@@ -110,7 +131,7 @@ def build_graph(
         documents = [
             Document(
                 chunk_id=f"web-{index}",
-                text=document.text,
+                text=document.text[:WEB_SNIPPET_MAX_CHARS],
                 source=document.source,
                 score=document.score,
             )
@@ -124,15 +145,56 @@ def build_graph(
 
     def writer(state: AgentState) -> AgentState:
         started = time.perf_counter()
-        context = "\n".join(
-            f"[chunk_id:{document.chunk_id}] {document.text}" for document in state.documents
+        context_parts: list[str] = []
+        context_length = 0
+        for document in state.documents:
+            part = f"[chunk_id:{document.chunk_id}] {document.text}"
+            separator_length = 1 if context_parts else 0
+            if context_length + separator_length + len(part) > CONTEXT_MAX_CHARS:
+                break
+            context_parts.append(part)
+            context_length += separator_length + len(part)
+        context = "\n".join(context_parts)
+        example_id = state.documents[0].chunk_id if state.documents else "（无证据）"
+        instruction = (
+            "引用规则（必须严格遵守）：\n"
+            "1. 回答中每个来自证据的事实性陈述后，必须紧跟引用标记 [[chunk_id]]，"
+            "并用双方括号包裹该证据的完整 "
+            "chunk_id，"
+            f"例如 [[{example_id}]]。\n"
+            "2. chunk_id 必须原样复制 context 中 [chunk_id:xxx] 前缀内的完整 ID，"
+            "禁止输出字面量 chunk_id，禁止编造 context 中不存在的 ID。\n"
+            "3. 无证据支撑的内容不要写；不输出任何引用的回答视为无效。\n"
         )
-        prompt = (
-            f"Question: {state.question}\nContext:\n{context}\n"
-            "回答时在所用证据处标注 [[chunk_id]]。"
-        )
+        feedback = ""
+        if state.retry_count > 0 and state.critic_feedback:
+            feedback = (
+                f"\n上一次回答未通过引用校验：{state.critic_feedback}。"
+                "请按引用规则修正后重新回答。\n"
+            )
+        def make_prompt(current_context: str) -> str:
+            return (
+                f"Question: {state.question}\nContext:\n{current_context}\n"
+                f"{instruction}{feedback}\u57fa\u4e8e\u4ee5\u4e0a\u8bc1\u636e\u56de\u7b54\u95ee\u9898\u3002"
+            )
+
+        prompt = make_prompt(context)
+        remaining_budget = model.budget - model.token_used
+        remaining_attempts = max(1, 3 - state.retry_count)
+        prompt_budget = max(1, remaining_budget // remaining_attempts)
+        while (
+            model.count_tokens(prompt) > prompt_budget
+            and context_parts
+        ):
+            context_parts.pop()
+            context = "\n".join(context_parts)
+            prompt = make_prompt(context)
         answer = model.generate(prompt)
-        requested_ids = re.findall(r"\[\[([^\]]+)\]\]", answer)
+        requested_ids: list[str] = []
+        for raw_id in re.findall(r"\[\[([^\]]+)\]\]", answer):
+            chunk_id = raw_id.strip().removeprefix("chunk_id:").strip()
+            if chunk_id and chunk_id not in requested_ids:
+                requested_ids.append(chunk_id)
         if requested_ids:
             source_by_id = {document.chunk_id: document.source for document in state.documents}
             citations = [
@@ -254,8 +316,9 @@ def run_agent(
     question: str,
     retriever: Retriever | None = None,
     llm: LLMClient | None = None,
+    mcp_client: MCPWebSearchClient | None = None,
     cache: QueryCache | None = None,
-    retrieval_mode: str = "hybrid",
+    retrieval_mode: str = "auto",
     top_k: int = 5,
     chunk_size: int = 512,
     graph_retriever: Retriever | Any | None = None,
@@ -264,6 +327,7 @@ def run_agent(
     graph = build_graph(
         retriever=retriever,
         llm=llm,
+        mcp_client=mcp_client,
         cache=cache,
         retrieval_mode=retrieval_mode,
         top_k=top_k,
