@@ -8,6 +8,9 @@ jieba
 sentence-transformers
 pydantic
 python-dotenv
+openai
+httpx
+numpy
 mcp<2
 pytest
 mypy
