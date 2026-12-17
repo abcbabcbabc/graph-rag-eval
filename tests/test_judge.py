@@ -39,16 +39,13 @@ def test_parse_judge_scores_prefers_explicit_score_phrase() -> None:
 
 def test_parse_judge_scores_rejects_string_without_number() -> None:
     with pytest.raises(ValueError):
-        parse_judge_scores(
-            '{"faithfulness": "无法判断", "relevance": 3, "citation_precision": 3}'
-        )
+        parse_judge_scores('{"faithfulness": "无法判断", "relevance": 3, "citation_precision": 3}')
 
 
 def test_judge_answer_retries_invalid_output(monkeypatch: pytest.MonkeyPatch) -> None:
     calls: list[dict[str, object]] = []
     outputs = [
-        '{"faithfulness": "采用5分制，给4分", "relevance": "不确定", '
-        '"citation_precision": 3}',
+        '{"faithfulness": "采用5分制，给4分", "relevance": "不确定", "citation_precision": 3}',
         '{"faithfulness": 4, "relevance": 4, "citation_precision": 3}',
     ]
 

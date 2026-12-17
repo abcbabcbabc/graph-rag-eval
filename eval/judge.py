@@ -30,9 +30,20 @@ class JudgeResult(BaseModel):
 
 
 RUBRIC = (
-    "Score each dimension from 1 to 5. Faithfulness measures whether claims are supported "
-    "by supplied documents. Relevance measures whether the answer directly and completely "
-    "addresses the question. Citation Precision measures whether each citation points to a "
+    "Score each dimension from 1 to 5 using the complete anchors below. Faithfulness: 5 = "
+    "every factual claim has direct support in the documents; 4 = the main content is "
+    "supported with minor unsupported details or generalization; 3 = about half the claims "
+    "are supported and some rely on model knowledge; 2 = most claims lack document support; "
+    "1 = contradicts the documents or is entirely fabricated. Relevance: 5 = directly and "
+    "completely answers every point; 4 = correct but misses minor points or is verbose; "
+    "3 = answers only some points or is substantially off target; 2 = barely answers; "
+    "1 = completely irrelevant. Citation Precision: 5 = every citation points to a given "
+    "document that supports its attached sentence and the count is appropriate; 4 = citations "
+    "are generally correct with a few weak attachments; 3 = some claim-citation mismatches or "
+    "redundancy; 2 = most citations do not support their claims; 1 = no citations or all are "
+    "invalid. If the answer has no citations, Citation Precision must be 1. Do not give 5 "
+    "because an answer reads smoothly. Give 5 only when its dimension's 5 anchor is met. "
+    "Citation Precision measures whether each citation points to a "
     "supporting supplied document and is attached to the relevant claim. Output exactly one "
     "JSON object and no text outside JSON. Use this format: "
     '{"faithfulness": 5, "relevance": 4, "citation_precision": 3, '

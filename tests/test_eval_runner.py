@@ -11,6 +11,25 @@ from eval.judge import JudgeResult, JudgeScores, judge_answer
 from src.llm import FALLBACK_ANSWER
 
 
+def test_chunk_key_is_path_independent() -> None:
+    assert (
+        eval_runner.chunk_key("01_agent_basics-000000-1d1a04022da9c84a") == "01_agent_basics-000000"
+    )
+    assert eval_runner.chunk_key("01_agent_basics-000000") == "01_agent_basics-000000"
+    assert eval_runner.chunk_key("") == ""
+    assert eval_runner.chunk_key("invalid-id") == "invalid-id"
+
+
+def test_citation_recall_matches_across_environment_hashes() -> None:
+    assert (
+        eval_runner.calculate_citation_recall(
+            ["01_agent_basics-000000-662765b554e28da1"],
+            ["01_agent_basics-000000-1d1a04022da9c84a"],
+        )
+        == 1.0
+    )
+
+
 def test_mock_report_has_cited_ids_and_writer_output_cost(
     tmp_path: Path, monkeypatch: MonkeyPatch
 ) -> None:
@@ -44,15 +63,15 @@ def test_zero_retrieval_is_direct_answer_without_fallback(
         mock: bool = False,
     ) -> JudgeResult:
         del question, mock
-        captured.append({
-            "answer": answer,
-            "documents": documents,
-            "citations": citations,
-        })
+        captured.append(
+            {
+                "answer": answer,
+                "documents": documents,
+                "citations": citations,
+            }
+        )
         return JudgeResult(
-            scores=JudgeScores(
-                faithfulness=4, relevance=4, citation_precision=4
-            ),
+            scores=JudgeScores(faithfulness=4, relevance=4, citation_precision=4),
             model="stub-judge",
         )
 

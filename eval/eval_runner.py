@@ -30,6 +30,22 @@ REPORT_PATH = ROOT / "eval_report.csv"
 BASELINES = ("zero_retrieval", "vector", "bm25", "hybrid", "graph_hybrid")
 
 
+def chunk_key(chunk_id: str) -> str:
+    """Return the path-independent stem and ordinal of a chunk identifier."""
+    if not chunk_id:
+        return ""
+    if re.fullmatch(r".+-\d{6}-[0-9a-f]{16}", chunk_id):
+        return chunk_id.rsplit("-", 1)[0]
+    return chunk_id
+
+
+def calculate_citation_recall(expected_citations: list[str], cited_chunk_ids: list[str]) -> float:
+    """Calculate deterministic recall using path-independent chunk keys."""
+    expected = {chunk_key(value) for value in expected_citations}
+    cited = {chunk_key(value) for value in cited_chunk_ids}
+    return len(expected & cited) / len(expected) if expected else 0.0
+
+
 def _documents(records: list[dict[str, Any]]) -> list[Document]:
     return [Document.model_validate(record) for record in records]
 
@@ -263,12 +279,16 @@ def run_evaluation(
                         request_id = state.request_id or str(uuid.uuid4())
                         trace_dicts = [trace.model_dump() for trace in state.node_traces]
                     latency_ms = (time.perf_counter() - started) * 1000
-                    expected_ids = {str(value) for value in item.get("expected_citations", [])}
-                    cited_ids = {str(value.get("chunk_id", "")) for value in citation_dicts}
-                    citation_recall = (
-                        len(expected_ids & cited_ids) / len(expected_ids) if expected_ids else 0.0
+                    cited_full_ids = [str(value.get("chunk_id", "")) for value in citation_dicts]
+                    expected_full_ids = [str(value) for value in item.get("expected_citations", [])]
+                    citation_recall = calculate_citation_recall(expected_full_ids, cited_full_ids)
+                    cited_chunk_ids = ";".join(
+                        sorted(
+                            str(value.get("chunk_id", ""))
+                            for value in citation_dicts
+                            if value.get("chunk_id")
+                        )
                     )
-                    cited_chunk_ids = ";".join(sorted(cited_ids - {""}))
                     judge: JudgeResult = judge_answer(
                         question,
                         answer,

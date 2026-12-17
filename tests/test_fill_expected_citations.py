@@ -20,9 +20,9 @@ def test_mapping_and_topic_prefix_fill(tmp_path: Path) -> None:
     topic = QUESTION_TOPIC[question]
     result = fill_expected_citations(
         golden,
-        [{"chunk_id": f"{topic}-001"}, {"chunk_id": "other-001"}],
+        [{"chunk_id": f"{topic}-000001-0123456789abcdef"}, {"chunk_id": "other-001"}],
     )
-    assert result[0]["expected_citations"] == [f"{topic}-001"]
+    assert result[0]["expected_citations"] == [f"{topic}-000001"]
 
 
 def test_empty_records_raise(tmp_path: Path) -> None:
