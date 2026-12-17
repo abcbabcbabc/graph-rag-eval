@@ -13,6 +13,16 @@ from pathlib import Path
 def make_charts(report: Path, output_dir: Path) -> tuple[Path, Path]:
     with report.open(encoding="utf-8", newline="") as handle:
         rows = list(csv.DictReader(handle))
+    rows = [
+        row
+        for row in rows
+        if row.get("status", "ok") != "failed"
+        and all(row.get(key, "") != "" for key in (
+            "faithfulness", "relevance", "citation_precision", "query_cost", "latency_ms"
+        ))
+    ]
+    if not rows:
+        raise ValueError("eval report contains no valid rows for chart generation")
     grouped: dict[str, list[dict[str, str]]] = defaultdict(list)
     for row in rows:
         grouped[row["baseline"]].append(row)
