@@ -78,6 +78,8 @@ Relevance 已饱和。`hybrid` 的 120 次运行全部为 5.000，因此不把�
 
 参数错误返回 HTTP 400，`detail` 为 `请求参数错误`。引用校验失败返回 HTTP 422，`detail` 为 `草稿引用校验失败，已阻断`。当 `strategy` 为 `graph` 或 `graph_hybrid` 而知识图谱尚未构建时，返回 HTTP 400，`detail` 为 `KG 未构建，请先运行 scripts/build_kg.py`，因此快速开始中包含 `scripts/build_kg.py` 这一步。
 
+终止 `complete` 事件还会返回 `documents`，即本次检索得到的 chunk 记录，供证据面板展示，同时返回 `answer`、`citations` 和 `token_used`。
+
 ## 快速开始
 
 ### 后端

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import time
 import uuid
 from collections.abc import Iterator
@@ -17,9 +18,17 @@ from pydantic import BaseModel, Field, field_validator
 from .agent import run_agent
 from .deterministic_check import CitationValidationError
 from .graph_retriever import GraphRetriever, fuse_graph_and_vector
+from .llm import LLMClient
 from .logging_setup import configure_logging, log_request
+from .mcp_client import MCPWebSearchClient
 from .models import AgentState, Citation, Document, Triple
 from .retriever import HybridRetriever
+
+INDEX_DIR = Path("./chroma_db")
+BM25_INDEX_PATH = INDEX_DIR / "bm25_index.pkl"
+_retriever_instance: HybridRetriever | None = None
+_writer_instance: LLMClient | None = None
+_web_client_instance: MCPWebSearchClient | None = None
 
 app = FastAPI(title="VeritasRAG API")
 logger = configure_logging()
@@ -45,7 +54,65 @@ class ResearchResponse(BaseModel):
     request_id: str
     answer: str
     citations: list[Citation]
+    documents: list[Document]
     token_used: int
+
+
+def get_retriever() -> HybridRetriever:
+    """Lazily construct the local hybrid retriever for the API process."""
+    global _retriever_instance
+    if _retriever_instance is None:
+        _retriever_instance = HybridRetriever(
+            chroma_path=str(INDEX_DIR), bm25_path=BM25_INDEX_PATH
+        )
+    return _retriever_instance
+
+
+def get_writer_llm() -> LLMClient:
+    """Lazily construct the configured OpenAI-compatible writer client."""
+    global _writer_instance
+    if _writer_instance is not None:
+        return _writer_instance
+    missing = [
+        name for name in ("OPENAI_API_KEY", "LLM_MODEL_WRITER") if not os.getenv(name)
+    ]
+    if missing:
+        raise HTTPException(status_code=400, detail="缺少模型配置环境变量：" + ", ".join(missing))
+    from openai import OpenAI
+
+    client = OpenAI(
+        api_key=os.getenv("OPENAI_API_KEY", ""),
+        base_url=os.getenv("LLM_BASE_URL") or None,
+        timeout=60.0,
+        max_retries=1,
+    )
+    model_name = os.getenv("LLM_MODEL_WRITER", "")
+
+    def generate(prompt: str) -> str:
+        response = client.chat.completions.create(
+            model=model_name,
+            messages=[{"role": "user", "content": prompt}],
+        )
+        return response.choices[0].message.content or ""
+
+    _writer_instance = LLMClient(model=generate)
+    return _writer_instance
+
+
+def get_web_client() -> MCPWebSearchClient:
+    """Lazily construct the MCP web-search client."""
+    global _web_client_instance
+    if _web_client_instance is None:
+        _web_client_instance = MCPWebSearchClient()
+    return _web_client_instance
+
+
+def retrieve_documents(question: str) -> list[Document]:
+    """Adapt persisted retriever records to the agent's evidence model."""
+    return [
+        Document.model_validate(record)
+        for record in get_retriever().retrieve(question)
+    ]
 
 
 @app.exception_handler(RequestValidationError)
@@ -76,7 +143,7 @@ def _graph_documents(question: str, strategy: str) -> list[Document]:
     if not store_path.exists() or not triples_path.exists():
         raise HTTPException(status_code=400, detail="KG 未构建，请先运行 scripts/build_kg.py")
 
-    retriever = HybridRetriever()
+    retriever = get_retriever()
     corpus = [Document.model_validate(record) for record in retriever.all_records()]
     triples = [
         Triple.model_validate(record)
@@ -108,6 +175,7 @@ def _stream(state: AgentState, started: float) -> Iterator[str]:
         request_id=state.request_id,
         answer=answer,
         citations=state.citations,
+        documents=state.documents,
         token_used=state.token_used,
     )
     yield _event({"type": "complete", **response.model_dump(mode="json")})
@@ -133,10 +201,28 @@ async def research(request: ResearchRequest) -> StreamingResponse:
             state = run_agent(
                 request.question,
                 retriever=_fixed_retriever(documents),
+                llm=get_writer_llm(),
                 retrieval_mode=request.strategy,
             )
+        elif request.strategy == "web":
+            state = run_agent(
+                request.question,
+                llm=get_writer_llm(),
+                mcp_client=get_web_client(),
+                retrieval_mode="auto",
+            )
         else:
-            state = run_agent(request.question)
+            if not INDEX_DIR.is_dir() or not BM25_INDEX_PATH.is_file():
+                raise HTTPException(
+                    status_code=400,
+                    detail="本地索引未构建，请先运行 scripts/rebuild_index.py",
+                )
+            state = run_agent(
+                request.question,
+                retriever=retrieve_documents,
+                llm=get_writer_llm(),
+                retrieval_mode="hybrid",
+            )
     except CitationValidationError as exc:
         raise HTTPException(status_code=422, detail="草稿引用校验失败，已阻断") from exc
     except ValueError as exc:

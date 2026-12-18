@@ -78,6 +78,8 @@ The request body is `{"question": "...", "strategy": "hybrid"}`. `strategy` acce
 
 Malformed parameters return HTTP 400 with `detail` `请求参数错误`. Citation validation failure returns HTTP 422 with `detail` `草稿引用校验失败，已阻断`. A `graph` or `graph_hybrid` request before the knowledge graph exists returns HTTP 400 with `detail` `KG 未构建，请先运行 scripts/build_kg.py`, which is why `scripts/build_kg.py` is part of the quick start.
 
+The terminal `complete` event also returns `documents`, the retrieved chunk records used by the evidence panel, alongside `answer`, `citations`, and `token_used`.
+
 ## Quick start
 
 ### Backend
