@@ -39,7 +39,7 @@ flowchart LR
 
 ## 演示
 
-计划使用 ScreenToGif 录制一次完整问答和引用悬停高亮。GIF 目标体积不超过 5 MB，放置路径为 `docs/assets/demo.gif`。文件尚未存在，因此暂不插入图片。
+![Demo](docs/assets/demo.gif)
 
 ## 技术栈
 
@@ -131,7 +131,7 @@ eval_report.csv       评测记录
 ## 后续工作
 
 - GraphRAG 已接入但当前为负结论。后续提升 KG 抽取精度，限制一到两跳扩展半径，并按问题类型选择性启用。
-- 已提供多阶段 Dockerfile。镜像构建和容器内 `/research` 仍需在本地或 CI 验证。
+- 已提供多阶段 Dockerfile，镜像构建与容器内 `/research` 已本地验收通过。
 - 记录缓存命中率并增强缓存可观测性。
 - 加强重复评测的 token 预算和成本控制。
 - 校准单 judge rubric，并通过额外离线检查量化 judge ceiling 影响。

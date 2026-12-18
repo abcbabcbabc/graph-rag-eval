@@ -39,7 +39,7 @@ flowchart LR
 
 ## Demo
 
-The planned ScreenToGif recording shows one complete question and citation hover highlighting. Keep it at or below 5 MB and place it at `docs/assets/demo.gif`. The file is not present yet, so the image is intentionally omitted.
+![Demo](docs/assets/demo.gif)
 
 ## Stack
 
@@ -131,7 +131,7 @@ eval_report.csv       evaluated run records
 ## Future work
 
 - GraphRAG is integrated but currently produces a negative result. Improve KG extraction precision, limit expansion to one or two hops, and enable it selectively by question type.
-- A multi-stage Dockerfile is provided. Image construction and `/research` inside the container still need local or CI verification.
+- A multi-stage Dockerfile is provided; image build and the containerized `/research` endpoint have been verified locally.
 - Measure cache hit rate and improve cache observability.
 - Tighten token-budget and cost controls around repeated evaluation runs.
 - Calibrate the single-judge rubric and quantify judge ceiling effects with offline checks.
