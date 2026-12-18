@@ -1,98 +1,139 @@
 # Eval-Driven GraphRAG
 
-The retrieval pipeline now supports five evaluation groups. `graph_hybrid`
-adds deterministic entity linking and one- to two-hop expansion, then fuses
-graph evidence with the vector/BM25 result using reciprocal-rank fusion.
+[English](README.md) | [中文](README.zh-CN.md)
 
-Run the offline evaluation with:
+Eval-driven multi-agent RAG with hybrid retrieval, deterministic citation checks, and a reproducible five-baseline ablation for AI-agent research questions.
 
-```powershell
-.\.venv\Scripts\python.exe -m eval.eval_runner --mock --limit 40 --repeats 3
-```
-
-The resulting `eval_report.csv` contains `zero_retrieval`, `vector`, `bm25`,
-`hybrid`, and `graph_hybrid` rows. Mock artifacts are generated locally only
-and are not checked in. The graph retriever rejects any triple whose
-`source_chunk_id` is absent from the ingested document set, so every graph
-citation remains traceable.
-
-## Evaluation results
-
-Setup: 40-question golden set × 5 retrieval configurations × 3 repeats = 600 runs.
-The writer is `deepseek-chat`; the judge is `qwen-max` from a different provider, so the
-generator and the judge are never the same model (constitution §11). The judge scores
-Faithfulness / Relevance / Citation Precision on an anchored 1–5 rubric. Total spend for
-the full run: 2.70M tokens, $1.07. All 600 runs finished with `status=ok`, with no
-fallback answers.
-
-Contact-level references in `eval/golden_qa.json` are stored as path-independent
-`<topic>-<ordinal>` keys, and citation recall is matched on those keys, so the numbers
-reproduce on any operating system or checkout path.
+## Evaluation at a glance
 
 | Baseline | Faithfulness | Relevance | Citation Precision | Citation Recall | Latency (ms) | Cost / query |
-|---|---|---|---|---|---|---|
-| `zero_retrieval` | 3.708 ± 0.947 | 4.942 ± 0.235 | 1.000 ± 0.000 | 0.000 | 3640 | $0.0008 |
-| `vector` | 4.842 ± 0.367 | 4.983 ± 0.129 | **3.708 ± 0.793** | 0.583 | 1987 | $0.0020 |
-| `bm25` | 4.875 ± 0.332 | 4.942 ± 0.235 | 3.600 ± 0.749 | 0.646 | 2003 | $0.0020 |
-| `hybrid` | **4.892 ± 0.312** | **5.000 ± 0.000** | 3.650 ± 0.774 | **0.654** | **1908** | $0.0020 |
-| `graph_hybrid` | 4.825 ± 0.382 | 4.975 ± 0.157 | **3.708 ± 0.749** | 0.558 | 1986 | $0.0020 |
-
-Values are mean ± standard deviation over 120 runs per baseline (40 questions × 3 repeats).
-The full record lives in [eval_report.csv](eval_report.csv); every row carries a
-`request_id` that traces back to the per-node traces of that run.
+|---|---:|---:|---:|---:|---:|---:|
+| `zero_retrieval` | 3.708 | 4.942 | 1.000 | 0.000 | 3640 | $0.0008 |
+| `vector` | 4.842 | 4.983 | 3.708 | 0.583 | 1987 | $0.0020 |
+| `bm25` | 4.875 | 4.942 | 3.600 | 0.646 | 2003 | $0.0020 |
+| `hybrid` | **4.892** | **5.000** | 3.650 | **0.654** | **1908** | $0.0020 |
+| `graph_hybrid` | 4.825 | 4.975 | **3.708** | 0.558 | 1986 | $0.0020 |
 
 ![Baseline radar](docs/assets/baseline_radar.png)
 
-### What the numbers say
-
-**1. The harness separates retrieval from generation.** `zero_retrieval` reaches
-Faithfulness 3.708 while the full pipeline reaches 4.892 (+1.18), and its Citation
-Precision is pinned at exactly 1.000 for all 120 runs because the rubric requires 1 when
-no citation is produced. The ablation is therefore measuring the retrieval pipeline, not
-just answer fluency.
-
-**2. Hybrid retrieval is the strongest overall configuration.** It leads on Faithfulness,
-Relevance and Citation Recall, has the lowest latency, and is the only retrieval group
-where every run cited at least one expected chunk (zero-recall runs: `hybrid` 0,
-`bm25` 6, `vector` 9, `graph_hybrid` 9).
-
-**3. Vector and BM25 are complementary, which is the justification for RRF.** Pure vector
-search has the best Citation Precision among the non-graph groups (3.708) but the weakest
-recall (0.583); BM25 is the mirror image (3.600 / 0.646). Fusing the two keeps BM25-level
-recall (0.654) while staying close to vector-level precision (3.650), so no single
-retriever dominates and the fusion is not cosmetic.
-
-**4. GraphRAG is a negative result, and we report it as such.** Comparing `graph_hybrid`
-against `hybrid` per question (3 repeats averaged):
-
-| Metric | graph > hybrid | tie | graph < hybrid | Mean delta |
-|---|---|---|---|---|
-| Citation Recall | 0 | 32 | 8 | −0.096 |
-| Faithfulness | 4 | 29 | 7 | −0.067 |
-| Citation Precision | 14 | 16 | 10 | +0.058 |
-
-`graph_hybrid` also cites fewer chunks per answer (2.19 vs 2.53). The precision delta is
-inside noise; the recall loss is not. The cause is structural rather than a bug: graph
-retrieval expands one to two hops and then fuses the graph evidence with the vector/BM25
-list via RRF over a shared top-5 window, so neighbouring-topic chunks pulled in by the
-expansion displace evidence that the hybrid run would have cited. We do not claim a
-GraphRAG recall lift on this dataset. Tightening KG precision and restricting the
-expansion radius is Future Work.
-
-**5. Relevance is saturated, so it is not used as evidence.** `hybrid` scored 5 on all
-120 runs (sd 0.000). Faithfulness and Citation Recall carry the ablation argument; between
-the two, Citation Recall is the deterministic, LLM-free signal.
-
-### Reproducing
-
-```powershell
-.\.venv\Scripts\python.exe scripts\rebuild_index.py
-.\.venv\Scripts\python.exe scripts\build_kg.py
-.\.venv\Scripts\python.exe -m eval.eval_runner --limit 40 --repeats 3
-.\.venv\Scripts\python.exe -m eval.make_charts
+```mermaid
+flowchart LR
+ A([START])-->C[cache_lookup]
+ C-->|miss|P[planner]
+ C-->|hit|Z([END])
+ P-->|strategy=web|W[web_search via MCP]
+ P-->|strategy=hybrid or graph|R[retriever]
+ V[Chroma vector]-->F[RRF fusion]
+ B[BM25 + jieba]-->F
+ G[GraphRetriever evidence]-->F
+ F-->R
+ W-->T[writer]
+ R-->T
+ T-->K[critic + deterministic citation check]
+ K-->|valid|CW[cache_write]
+ K-->|invalid and retry_count < 3|T
+ K-->|budget exceeded or retry_count >= 3|FB[fallback]
+ FB-->CW
+ CW-->Z
 ```
 
-The score columns are only comparable within this rubric version: the anchored 1–5
-rubric (each score level has an explicit description, and an uncited answer forces
-Citation Precision to 1) replaced an earlier, looser prompt, so numbers from earlier
-reports are not directly comparable.
+## Demo
+
+The planned ScreenToGif recording shows one complete question and citation hover highlighting. Keep it at or below 5 MB and place it at `docs/assets/demo.gif`. The file is not present yet, so the image is intentionally omitted.
+
+## Stack
+
+![Python](https://img.shields.io/badge/Python-3.11-3776AB?style=flat-square&logo=python&logoColor=white) ![FastAPI](https://img.shields.io/badge/FastAPI-backend-009688?style=flat-square&logo=fastapi&logoColor=white) ![LangGraph](https://img.shields.io/badge/LangGraph-orchestration-1C3C3C?style=flat-square) ![Chroma](https://img.shields.io/badge/Chroma-local-FF6F00?style=flat-square) ![sentence-transformers](https://img.shields.io/badge/sentence--transformers-local-4B8BBE?style=flat-square) ![React](https://img.shields.io/badge/React-18-61DAFB?style=flat-square) ![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?style=flat-square) ![Vite](https://img.shields.io/badge/Vite-frontend-646CFF?style=flat-square) ![pytest](https://img.shields.io/badge/pytest-tests-0A9EDC?style=flat-square)
+
+## Results and interpretation
+
+The run contains 40 questions × 5 baselines × 3 repeats, for 600 successful rows. Total usage was 2.70M tokens and $1.07. Faithfulness rises from 3.708 with `zero_retrieval` to 4.892 with `hybrid`, a +1.18 difference. `zero_retrieval` has Citation Precision 1.000 because the rubric assigns that value when no citation is produced, so the ablation measures the retrieval chain as well as answer generation.
+
+`hybrid` is strongest on Faithfulness, Relevance, and Citation Recall, has the lowest latency, and is the only retrieval group with zero zero-recall runs. The counts are vector 9, BM25 6, hybrid 0, and graph_hybrid 9. Vector reaches 3.708 / 0.583 for Citation Precision / Recall. BM25 reaches 3.600 / 0.646. RRF fusion reaches 3.650 / 0.654.
+
+GraphRAG is a negative result. Paired `graph_hybrid` versus `hybrid` gives Citation Recall 0 wins, 32 ties, 8 losses with mean delta −0.096. Faithfulness gives 4 / 29 / 7 with −0.067. Citation Precision gives 14 / 16 / 10 with +0.058, within noise. Average citations are 2.19 versus 2.53. One- to two-hop graph expansion brings neighbouring-topic chunks into the top five and can displace evidence that the hybrid run would cite. We do not claim a GraphRAG recall lift on this dataset.
+
+Relevance is saturated. `hybrid` scores 5.000 on all 120 runs, so it is not used as an argument. Scores use the current anchored 1–5 rubric and are not directly comparable with earlier reports.
+
+See [cost_latency_scatter.png](docs/assets/cost_latency_scatter.png) and [eval_report.csv](eval_report.csv).
+
+## State flow
+
+`use_web_search` selects live search or local retrieval. `citations_valid` records deterministic citation validation. `retry_count` routes invalid drafts back to Writer until the limit. `token_used` is checked against the model budget. Conditional edges and state flags drive routing, without exceptions as control flow.
+
+| Field | Meaning | Routing effect |
+|---|---|---|
+| `use_web_search` | Planner live-search decision | Selects `web_search` or local retrieval |
+| `citations_valid` | Citation check result | Ends through `cache_write` or retries Writer |
+| `retry_count` | Invalid-draft attempts | Sends 3 or more attempts to `fallback` |
+| `token_used` | Accumulated model tokens | Budget exhaustion sends the run to `fallback` |
+
+## API
+
+| Method | Path | Request model | Response model | Notes |
+|---|---|---|---|---|
+| POST | `/research` | `ResearchRequest` | `ResearchResponse` | Server-sent events stream with token events and a terminal response |
+
+The request body is `{"question": "...", "strategy": "hybrid"}`. `strategy` accepts `hybrid`, `graph`, `graph_hybrid`, or `web`, and defaults to `hybrid`.
+
+Malformed parameters return HTTP 400 with `detail` `请求参数错误`. Citation validation failure returns HTTP 422 with `detail` `草稿引用校验失败，已阻断`. A `graph` or `graph_hybrid` request before the knowledge graph exists returns HTTP 400 with `detail` `KG 未构建，请先运行 scripts/build_kg.py`, which is why `scripts/build_kg.py` is part of the quick start.
+
+## Quick start
+
+### Backend
+
+Use Python 3.11 or newer. Copy `.env.example` to `.env` and fill variables required by your environment.
+
+```powershell
+python -m pip install -r requirements.txt
+python scripts/rebuild_index.py
+python scripts/build_kg.py
+uvicorn src.api:app --host 0.0.0.0 --port 8000
+```
+
+### Frontend
+
+```powershell
+cd frontend
+npm ci
+npm run dev
+```
+
+Vite proxies `/api` to the backend at port 8000.
+
+### Evaluation
+
+```powershell
+python -m eval.eval_runner --limit 40 --repeats 3
+python -m eval.make_charts
+```
+
+## Repository layout
+
+```text
+src/                  agent, retrieval, graph, API, models, cache
+eval/                 golden set, judge, runner, chart generation
+scripts/              index and knowledge-graph utilities
+frontend/             React 18 + TypeScript 5 + Vite client
+tests/                offline pytest suite
+docs/assets/          evaluation charts and future demo media
+AGENTS.md             project constitution
+Dockerfile            multi-stage container definition
+eval_report.csv       evaluated run records
+```
+
+## Engineering governance
+
+[`AGENTS.md`](AGENTS.md) is the project constitution for retrieval, citation, evaluation, security, and deployment conventions. CI runs Ruff, `mypy --strict`, offline pytest, Gitleaks, and the frontend build. The evaluation workflow runs on `workflow_dispatch` or nightly and uploads the report without blocking merges.
+
+## Future work
+
+- GraphRAG is integrated but currently produces a negative result. Improve KG extraction precision, limit expansion to one or two hops, and enable it selectively by question type.
+- A multi-stage Dockerfile is provided. Image construction and `/research` inside the container still need local or CI verification.
+- Measure cache hit rate and improve cache observability.
+- Tighten token-budget and cost controls around repeated evaluation runs.
+- Calibrate the single-judge rubric and quantify judge ceiling effects with offline checks.
+
+## License
+
+No license file is currently included.
